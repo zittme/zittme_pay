@@ -61,6 +61,36 @@ class Portone extends Base
 		return in_array($value, self::PAY_METHODS, true) ? $value : 'CARD';
 	}
 
+	/**
+	 * 구매자 이메일이 없을 때 쓸 주소.
+	 *
+	 * 이니시스 V2 등 일부 PG 는 구매자 이메일이 없으면 결제창을 열지 않는다. 주문서의
+	 * 이메일은 선택 입력이므로, 비어 있으면 운영자 주소(관리자 알림 메일 → 사이트 발신 메일)를
+	 * 넣는다. 아무것도 없으면 사이트 도메인의 noreply 주소를 쓴다. 어느 쪽이든 PG 결제 안내 메일은
+	 * 구매자나 제3자가 아니라 운영자 쪽으로 간다.
+	 */
+	protected function fallbackEmail(): string
+	{
+		$candidates = array_merge(
+			preg_split('/[\s,;]+/', (string)($this->config->notify_admin_email ?? '')),
+			[(string)\Zittme\Framework\Config::get('mail.default_from'), (string)(\ModuleModel::getModuleConfig('member')->webmaster_email ?? '')]
+		);
+		$host = strtolower((string)parse_url(\Context::getRequestUri(), PHP_URL_HOST));
+		if ($host !== '' && strpos($host, '.') !== false && !filter_var($host, FILTER_VALIDATE_IP))
+		{
+			$candidates[] = 'noreply@' . preg_replace('/^www\./', '', $host);
+		}
+		foreach ($candidates as $email)
+		{
+			$email = trim($email);
+			if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL))
+			{
+				return $email;
+			}
+		}
+		return '';
+	}
+
 	public function isConfigured(): bool
 	{
 		return trim((string)$this->config->portone_store_id) !== ''
@@ -93,7 +123,7 @@ class Portone extends Base
 		// 포트원은 빈 문자열을 거부한다 (NON_EMPTY_STRING). 값이 있는 항목만 넣는다.
 		$customer = array_filter([
 			'fullName' => trim((string)$order->payer_name),
-			'email' => trim((string)$order->payer_email),
+			'email' => trim((string)$order->payer_email) ?: $this->fallbackEmail(),
 			'phoneNumber' => preg_replace('/[^0-9]/', '', (string)$order->payer_phone),
 		], 'strlen');
 
