@@ -101,6 +101,11 @@ class Pay extends Base
 				$client_scripts[$name] = $script;
 			}
 		}
+		if (isset($gateway_info['portone']))
+		{
+			$portone_method = json_encode((string)($gateway_info['portone']['request']['payMethod'] ?? 'CARD'));
+			\Context::addHtmlFooter('<script>(function(){var M=' . $portone_method . ';function p(){var P=window.PortOne;if(!P||typeof P.requestPayment!=="function")return false;if(P.__zpayPatched)return true;var o=P.requestPayment,W={};for(var k in P){W[k]=P[k];}W.requestPayment=function(r){if(r&&!r.payMethod){r.payMethod=M;}return o.call(P,r);};W.__zpayPatched=true;window.PortOne=W;return true;}if(!p()){var n=0,t=setInterval(function(){if(p()||++n>100){clearInterval(t);}},100);}})();</script>');
+		}
 
 		\Context::set('order', $order);
 		// 금액 문구는 여기서 완성해 넘긴다. 스킨이 모델을 직접 부르면 컴파일 단계에서
