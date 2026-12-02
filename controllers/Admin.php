@@ -32,7 +32,7 @@ class Admin extends Base
 		],
 		'gateway' => [
 			'enabled_gateways', 'gateway_labels', 'toss_client_key', 'toss_secret_key',
-			'inicis_mid', 'inicis_sign_key', 'inicis_api_key',
+			'inicis_mid', 'inicis_sign_key', 'inicis_api_key', 'inicis_mobile_method',
 			'kcp_site_cd', 'kcp_cert_info', 'kcp_priv_key', 'kcp_priv_pass',
 			'nicepay_client_id', 'nicepay_secret_key',
 			'portone_store_id', 'portone_channel_key', 'portone_api_secret', 'portone_pay_method',

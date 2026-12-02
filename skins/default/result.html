@@ -76,6 +76,22 @@
 	</section>
 	@endif
 
+	@if($order->status === 'pending' && !empty($order->extra['vbank']['account']))
+	<section class="zpay-bank-guide">
+		<h2 class="zpay-section-title">{{ $lang->zpay_bank_guide_title }}</h2>
+		<dl class="zpay-summary-list">
+			<div class="zpay-summary-row"><dt>{{ $lang->zpay_bank_name }}</dt><dd>{{ $order->extra['vbank']['bank'] ?? '' }}</dd></div>
+			<div class="zpay-summary-row"><dt>{{ $lang->zpay_bank_account }}</dt><dd>{{ $order->extra['vbank']['account'] }}</dd></div>
+			@if(!empty($order->extra['vbank']['holder']))
+			<div class="zpay-summary-row"><dt>{{ $lang->zpay_bank_holder }}</dt><dd>{{ $order->extra['vbank']['holder'] }}</dd></div>
+			@endif
+			@if($order->due_date)
+			<div class="zpay-summary-row"><dt>{{ $lang->zpay_due_date }}</dt><dd>{{ zdate($order->due_date, 'Y-m-d H:i') }}</dd></div>
+			@endif
+		</dl>
+	</section>
+	@endif
+
 	{{-- 무통장입금은 여기서부터가 본론이다. 어디로 얼마를 언제까지 넣어야 하는지 보여 준다. --}}
 	@if($order->status === 'pending' && $order->gateway === 'banktransfer')
 	<section class="zpay-bank-guide">

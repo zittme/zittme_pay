@@ -41,6 +41,7 @@ class Config
 		'inicis_mid' => '',
 		'inicis_sign_key' => '',
 		'inicis_api_key' => '',
+		'inicis_mobile_method' => 'CARD',
 		// NHN KCP. 인증서는 PEM 본문을 그대로 붙여 넣는다. 취소는 상점 개인키 서명이 필요하다.
 		'kcp_site_cd' => '',
 		'kcp_cert_info' => '',

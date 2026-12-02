@@ -180,6 +180,18 @@
 			</div>
 		</div>
 
+		<div class="x_control-group">
+			<label class="x_control-label" for="zpay_inicis_mobile_method">{{ $lang->zpay_inicis_mobile_method }}</label>
+			<div class="x_controls">
+				<select id="zpay_inicis_mobile_method" name="inicis_mobile_method">
+					@foreach (['CARD', 'BANK', 'VBANK', 'MOBILE'] as $inicis_m)
+					<option value="{{ $inicis_m }}" @if (($pay_config->inicis_mobile_method ?: 'CARD') === $inicis_m) selected @endif>{{ lang('zittme_pay.zpay_inicis_mobile_' . strtolower($inicis_m)) }}</option>
+					@endforeach
+				</select>
+				<p class="x_help-block">{{ $lang->zpay_inicis_mobile_help }}</p>
+			</div>
+		</div>
+
 		<h3>{{ $lang->gateway_kcp }}</h3>
 
 		<p class="zpay-mode @if ($pay_config->test_mode === 'Y') is-test @endif">{{ $pay_config->test_mode === 'Y' ? $lang->paypal_mode_sandbox : $lang->paypal_mode_live }}</p>

@@ -7,7 +7,11 @@ use Zittme\Modules\Zittme_pay\Gateways\Result;
 use Zittme\Modules\Zittme_pay\Models\Order;
 
 /**
- * KG이니시스 (INIStdPay 표준결제).
+ * KG이니시스 (PC: INIStdPay 표준결제, 휴대폰·태블릿: INIpay Mobile).
+ *
+ * 모바일 흐름: dispZittme_payGatewayForm 이 P_ 값으로 mobile.inicis.com 에 폼을 보내고,
+ * 이니시스가 P_NEXT_URL(콜백)로 P_STATUS·P_TID·P_REQ_URL 을 돌려주면 approveMobile() 이
+ * P_REQ_URL 로 승인한다. 가상계좌 입금은 P_NOTI_URL(procZittme_payNotify)로 온다.
  *
  * 흐름:
  *   1) 결제 화면이 숨은 폼을 만들어 INIStdPay.pay 로 결제창을 띄운다 (buildRequest 값으로)
@@ -29,6 +33,13 @@ class Inicis extends Base
 	protected const SDK_LIVE = 'https://stdpay.inicis.com/stdjs/INIStdPay.js';
 	protected const SDK_TEST = 'https://stgstdpay.inicis.com/stdjs/INIStdPay.js';
 	protected const REFUND_URL = 'https://iniapi.inicis.com/api/v1/refund';
+	protected const MOBILE_PAY_URL = 'https://mobile.inicis.com/smart/payment/';
+	public const MOBILE_METHODS = ['CARD', 'BANK', 'VBANK', 'MOBILE'];
+
+	/**
+	 * 모바일 가상계좌 입금 통보를 보내는 이니시스 서버 (이니시스 매뉴얼 노티서비스 방화벽 정보).
+	 */
+	protected const NOTI_IPS = ['203.238.37.15', '183.109.71.153'];
 
 	public function getName(): string
 	{
@@ -45,12 +56,110 @@ class Inicis extends Base
 
 	public function requiresClientPayment(): bool
 	{
-		return true;
+		return !self::isMobileDevice();
+	}
+
+	public function requiresRedirect(): bool
+	{
+		return self::isMobileDevice();
 	}
 
 	public function getClientScript(): string
 	{
+		if (self::isMobileDevice())
+		{
+			return '';
+		}
 		return ($this->config->test_mode === 'Y') ? self::SDK_TEST : self::SDK_LIVE;
+	}
+
+	/**
+	 * INIStdPay 는 휴대폰·태블릿 브라우저에서 결제를 거부하므로 그 기기는 INIpay Mobile 로 보낸다.
+	 */
+	public static function isMobileDevice(): bool
+	{
+		return \Zittme\Framework\UA::isMobile();
+	}
+
+	/**
+	 * 모바일 결제수단. 관리자 설정값이 목록에 없으면 카드로 본다.
+	 */
+	public function getMobileMethod(): string
+	{
+		$method = strtoupper(trim((string)($this->config->inicis_mobile_method ?? '')));
+		return in_array($method, self::MOBILE_METHODS, true) ? $method : 'CARD';
+	}
+
+	/**
+	 * 모바일 결제창으로 넘어가는 중간 화면 주소. 결제창은 POST 로만 열리므로 이 화면이 폼을 자동 전송한다.
+	 */
+	public function buildRedirect(object $order, string $state): array
+	{
+		return [
+			'redirect_url' => Base::buildActionUrl('dispZittme_payGatewayForm', [
+				'gateway' => 'inicis',
+				'state' => $state,
+			]),
+		];
+	}
+
+	/**
+	 * INIpay Mobile 결제창 폼.
+	 *
+	 * P_NEXT_URL 로 돌아오는 값(P_STATUS, P_TID, P_REQ_URL)으로 approve() 가 승인한다.
+	 * P_NOTI_URL 은 가상계좌 입금 통보를 받는다.
+	 *
+	 * @param object $order
+	 * @param string $state
+	 * @return array ['action' => 주소, 'charset' => 폼 전송 인코딩, 'fields' => 값]
+	 */
+	public function buildGatewayForm(object $order, string $state): array
+	{
+		$oid = (string)$order->order_code;
+		$method = $this->getMobileMethod();
+
+		$fields = [
+			'P_INI_PAYMENT' => $method,
+			'P_MID' => trim((string)$this->config->inicis_mid),
+			'P_OID' => $oid,
+			'P_AMT' => (string)(int)$order->amount,
+			'P_GOODS' => mb_substr((string)$order->title, 0, 40) ?: $oid,
+			'P_UNAME' => mb_substr((string)$order->payer_name, 0, 30),
+			'P_MOBILE' => preg_replace('/[^0-9]/', '', (string)$order->payer_phone),
+			'P_EMAIL' => (string)$order->payer_email,
+			'P_NEXT_URL' => Base::buildActionUrl('procZittme_payCallback', [
+				'gateway' => 'inicis',
+				'state' => $state,
+			]),
+			'P_NOTI_URL' => Base::buildActionUrl('procZittme_payNotify', [
+				'gateway' => 'inicis',
+			]),
+			'P_CHARSET' => 'utf8',
+			'P_RESERVED' => 'below1000=Y&apprun_check=Y&vbank_receipt=Y',
+		];
+		if ($method === 'MOBILE')
+		{
+			$fields['P_HPP_METHOD'] = '2';
+		}
+
+		return [
+			'action' => self::MOBILE_PAY_URL,
+			'charset' => 'EUC-KR',
+			'fields' => $fields,
+		];
+	}
+
+	/**
+	 * P_NEXT_URL 로 돌아온 값이 취소·실패인지. 실패면 사용자에게 보일 문구를 돌려준다.
+	 */
+	public function callbackFailure(array $params): ?string
+	{
+		if (!isset($params['P_STATUS']) || $params['P_STATUS'] === '00')
+		{
+			return null;
+		}
+		$message = trim(self::toUtf8((string)($params['P_RMESG1'] ?? '')));
+		return $message !== '' ? $message : lang('zittme_pay.msg_payment_cancelled');
 	}
 
 	/**
@@ -112,6 +221,11 @@ class Inicis extends Base
 	 */
 	public function approve(object $order, array $params): Result
 	{
+		if (isset($params['P_STATUS']) || isset($params['P_REQ_URL']))
+		{
+			return $this->approveMobile($order, $params);
+		}
+
 		if (trim((string)($params['resultCode'] ?? '')) !== '0000')
 		{
 			return Result::fail(lang('zittme_pay.msg_payment_not_completed') . ' (' . (string)($params['resultCode'] ?? '') . ')');
@@ -186,6 +300,212 @@ class Inicis extends Base
 			'raw' => $body,
 			'extra' => $extra,
 		]);
+	}
+
+	/**
+	 * 모바일 승인 (P_REQ_URL 로 P_MID·P_TID POST). 응답은 key=value& 형식이다.
+	 *
+	 * 승인 뒤 주문번호·금액이 우리 주문과 다르면 결제를 인정하지 않고 INIAPI 로 바로 취소한다.
+	 */
+	protected function approveMobile(object $order, array $params): Result
+	{
+		$failure = $this->callbackFailure($params);
+		if ($failure !== null)
+		{
+			return Result::fail($failure);
+		}
+
+		$tid = trim((string)($params['P_TID'] ?? ''));
+		$req_url = trim((string)($params['P_REQ_URL'] ?? ''));
+		if ($tid === '' || !$this->isInicisUrl($req_url))
+		{
+			return Result::fail(lang('zittme_pay.msg_missing_payment_key'));
+		}
+		if (isset($params['P_AMT']) && (int)$params['P_AMT'] !== (int)$order->amount)
+		{
+			return Result::fail(lang('zittme_pay.msg_amount_mismatch'), ['tid' => $tid]);
+		}
+
+		[$ok, $status_code, $body] = $this->request($req_url, 'POST', [
+			'P_MID' => trim((string)$this->config->inicis_mid),
+			'P_TID' => $tid,
+		], ['Content-Type' => 'application/x-www-form-urlencoded']);
+
+		$body = self::toUtf8($body);
+		$parsed = self::parseNvp($body);
+
+		if (!$ok)
+		{
+			return Result::fail($this->mobileErrorMessage($parsed, $status_code), ['tid' => $tid, 'raw' => $body]);
+		}
+		if ((string)($parsed['P_STATUS'] ?? '') !== '00')
+		{
+			return Result::fail($this->mobileErrorMessage($parsed, $status_code), ['tid' => $tid, 'raw' => $body]);
+		}
+
+		$approved_tid = (string)($parsed['P_TID'] ?? $tid);
+		$total = (int)($parsed['P_AMT'] ?? 0);
+		$type = strtoupper((string)($parsed['P_TYPE'] ?? ''));
+		$pay_method = self::mobilePayMethod($type);
+
+		if ($total !== (int)$order->amount || (string)($parsed['P_OID'] ?? '') !== (string)$order->order_code)
+		{
+			$this->refundMismatch($order, $approved_tid, $pay_method);
+			return Result::fail(lang('zittme_pay.msg_amount_mismatch'), [
+				'tid' => $approved_tid,
+				'amount' => $total,
+				'raw' => $body,
+			]);
+		}
+
+		$extra = [];
+		if ($type === 'VBANK')
+		{
+			$due = trim((string)($parsed['P_VACT_DATE'] ?? '')) . trim((string)($parsed['P_VACT_TIME'] ?? ''));
+			$due_time = $due !== '' ? strtotime(substr($due . '000000', 0, 8) . ' ' . substr($due . '000000', 8, 6)) : false;
+			$extra['vbank'] = [
+				'bank' => (string)($parsed['P_FN_NM'] ?? ($parsed['P_VACT_BANK_CODE'] ?? '')),
+				'account' => (string)($parsed['P_VACT_NUM'] ?? ''),
+				'holder' => (string)($parsed['P_VACT_NAME'] ?? ''),
+				'due_date' => $due_time ? date('Y-m-d H:i:s', $due_time) : '',
+			];
+		}
+
+		return Result::ok([
+			'message' => lang('zittme_pay.msg_approve_success'),
+			'tid' => $approved_tid,
+			'amount' => $total,
+			'pay_method' => $pay_method,
+			'status' => $type === 'VBANK' ? Order::STATUS_PENDING : Order::STATUS_PAID,
+			'raw' => $body,
+			'extra' => $extra,
+		]);
+	}
+
+	/**
+	 * 모바일 가상계좌 입금 통보 (P_NOTI_URL). 이니시스는 본문이 OK 가 아니면 같은 통보를 다시 보낸다.
+	 *
+	 * 이니시스는 조회 API 가 없어 본문을 재조회할 수 없다. 대신 보낸 서버 IP, 입금 대기 중인 주문,
+	 * 발급 때 받아 둔 거래번호(P_TID), 금액이 모두 맞을 때만 입금으로 인정한다.
+	 *
+	 * @param array $post 통보 본문
+	 * @param string $ip 보낸 서버 주소
+	 * @return array ['order' => 주문 또는 null, 'result' => Result 또는 null, 'reply' => 응답 본문, 'note' => 기록용]
+	 */
+	public function handleNotify(array $post, string $ip): array
+	{
+		$post = array_map(static function ($value) {
+			return is_scalar($value) ? self::toUtf8((string)$value) : '';
+		}, $post);
+
+		if (!in_array($ip, self::NOTI_IPS, true))
+		{
+			return ['order' => null, 'result' => null, 'reply' => 'FAIL', 'note' => 'rejected ip: ' . $ip];
+		}
+
+		$order = Order::getByCode((string)($post['P_OID'] ?? ''));
+		if (!$order || $order->gateway !== 'inicis')
+		{
+			return ['order' => null, 'result' => null, 'reply' => 'OK', 'note' => 'unknown order'];
+		}
+
+		if ((string)($post['P_STATUS'] ?? '') !== '02' || strtoupper((string)($post['P_TYPE'] ?? '')) !== 'VBANK')
+		{
+			return ['order' => $order, 'result' => null, 'reply' => 'OK', 'note' => 'not a deposit: ' . ($post['P_STATUS'] ?? '')];
+		}
+
+		if ($order->status === Order::STATUS_PAID && (string)$order->pg_tid === (string)($post['P_TID'] ?? ''))
+		{
+			return ['order' => $order, 'result' => null, 'reply' => 'OK', 'note' => 'duplicate deposit ignored'];
+		}
+
+		if ($order->status !== Order::STATUS_PENDING
+			|| (string)$order->pg_tid === ''
+			|| (string)$order->pg_tid !== (string)($post['P_TID'] ?? '')
+			|| (int)($post['P_AMT'] ?? 0) !== (int)$order->amount)
+		{
+			return ['order' => $order, 'result' => null, 'reply' => 'OK', 'note' => 'deposit mismatch'];
+		}
+
+		return [
+			'order' => $order,
+			'result' => Result::ok([
+				'message' => lang('zittme_pay.msg_approve_success'),
+				'tid' => (string)$order->pg_tid,
+				'amount' => (int)$order->amount,
+				'pay_method' => 'vbank',
+				'status' => Order::STATUS_PAID,
+			]),
+			'reply' => 'OK',
+			'note' => 'deposit',
+		];
+	}
+
+	/**
+	 * 승인은 됐지만 우리 주문과 맞지 않는 결제를 되돌린다. 실패해도 조용히 넘어간다.
+	 */
+	protected function refundMismatch(object $order, string $tid, string $pay_method): void
+	{
+		if ($tid === '')
+		{
+			return;
+		}
+		$target = clone $order;
+		$target->pg_tid = $tid;
+		$target->pay_method = $pay_method;
+		$target->cancelled_amount = 0;
+		$this->cancel($target, lang('zittme_pay.msg_amount_mismatch'));
+	}
+
+	protected static function mobilePayMethod(string $type): string
+	{
+		$map = [
+			'CARD' => 'card',
+			'ISP' => 'card',
+			'BANK' => 'bank',
+			'VBANK' => 'vbank',
+			'MOBILE' => 'hpp',
+		];
+		return $map[$type] ?? strtolower($type);
+	}
+
+	protected static function parseNvp(string $body): array
+	{
+		$parsed = [];
+		foreach (explode('&', trim($body)) as $pair)
+		{
+			if ($pair === '' || strpos($pair, '=') === false)
+			{
+				continue;
+			}
+			[$key, $value] = explode('=', $pair, 2);
+			$parsed[trim($key)] = trim($value);
+		}
+		return $parsed;
+	}
+
+	protected static function toUtf8(string $text): string
+	{
+		if ($text === '' || mb_check_encoding($text, 'UTF-8'))
+		{
+			return $text;
+		}
+		return (string)mb_convert_encoding($text, 'UTF-8', 'CP949');
+	}
+
+	protected function mobileErrorMessage(array $parsed, int $status_code): string
+	{
+		$message = trim((string)($parsed['P_RMESG1'] ?? ''));
+		$code = trim((string)($parsed['P_STATUS'] ?? ''));
+		if ($message !== '')
+		{
+			return $code !== '' ? ($message . ' (' . $code . ')') : $message;
+		}
+		if ($status_code === 0)
+		{
+			return lang('zittme_pay.msg_pg_unreachable');
+		}
+		return lang('zittme_pay.msg_pg_error') . ' (HTTP ' . $status_code . ')';
 	}
 
 	/**

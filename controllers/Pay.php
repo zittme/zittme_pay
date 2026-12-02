@@ -341,6 +341,22 @@ class Pay extends Base
 
 		$params = self::callbackParams();
 
+		$failure = $driver->callbackFailure($params);
+		if ($failure !== null)
+		{
+			Log::fail([
+				'order_srl' => (int)$order->order_srl,
+				'order_code' => $order->order_code,
+				'gateway' => $driver->getName(),
+				'action' => 'approve',
+				'amount' => (int)$order->amount,
+				'request_data' => $params,
+				'response_data' => $failure,
+			]);
+			$this->finishCallback($state, $order->return_url, $failure);
+			return;
+		}
+
 		// 보안 3원칙 1 — 금액은 서버 것만 믿는다.
 		// 브라우저를 거쳐 온 금액이 주문 금액과 다르면 그 자리에서 끊는다. 승인 요청조차 보내지 않는다.
 		$client_amount = (int)($params['amount'] ?? 0);
@@ -359,9 +375,18 @@ class Pay extends Base
 			return;
 		}
 
+		// 같은 결제의 콜백이 동시에 두 번 오면 둘 다 승인 요청을 보낼 수 있다. 주문별로 줄을 세우고 다시 읽는다.
+		$lock = self::lockOrder((int)$order->order_srl);
+		$order = Order::get((int)$order->order_srl) ?: $order;
+
+		// 입금 대기(가상계좌 등)로 승인까지 끝난 주문은 같은 PG 거래번호가 이미 적혀 있다
+		$already = !$order->is_open
+			|| ($order->status === Order::STATUS_PENDING && (string)$order->pg_tid !== '' && (string)$order->gateway === $driver->getName());
+
 		// 이미 처리된 주문에 콜백이 또 왔다. 중복 승인을 막기 위해 승인 요청을 보내지 않는다.
-		if (!$order->is_open)
+		if ($already)
 		{
+			self::unlockOrder($lock);
 			Log::add([
 				'order_srl' => (int)$order->order_srl,
 				'order_code' => $order->order_code,
@@ -374,36 +399,43 @@ class Pay extends Base
 			return;
 		}
 
-		$result = $driver->approve($order, $params);
-
-		Log::add([
-			'order_srl' => (int)$order->order_srl,
-			'order_code' => $order->order_code,
-			'gateway' => $driver->getName(),
-			'action' => 'approve',
-			'amount' => (int)$order->amount,
-			'pg_tid' => $result->tid,
-			'request_data' => $params,
-			'response_data' => $result->raw ?: $result->message,
-			'result' => $result->success ? 'S' : 'F',
-		]);
-
-		if (!$result->success)
+		try
 		{
-			// 승인 실패는 주문을 실패로 내린다. 단, 이미 다른 경로로 확정됐다면 건드리지 않는다.
-			Order::transition((int)$order->order_srl, [Order::STATUS_READY, Order::STATUS_PENDING], Order::STATUS_FAILED);
-			$this->finishCallback($state, $order->return_url, $result->message ?: lang('zittme_pay.msg_approve_failed'));
-			return;
-		}
+			$result = $driver->approve($order, $params);
 
-		// 여기서 DB 상태를 확정한다.
-		//
-		// 문서 초안은 이 일을 "복귀 후 티켓 claim 시점" 으로 미뤄 두었지만, 그러면 사용자가
-		// 승인 직후 창을 닫았을 때 돈은 빠져나갔는데 주문은 영영 미결로 남는다.
-		// 상태 전이가 원자적이라(updateOrderStatusIf) 여기서 확정해도 중복 승인이 나지 않으므로,
-		// "돈을 받은 순간 장부에 적는다" 는 원칙을 지키는 편이 옳다.
-		// 세션을 건드리지 않으므로 이 구역의 규칙도 깨지 않는다.
-		$this->settle($order, $driver, $result);
+			Log::add([
+				'order_srl' => (int)$order->order_srl,
+				'order_code' => $order->order_code,
+				'gateway' => $driver->getName(),
+				'action' => 'approve',
+				'amount' => (int)$order->amount,
+				'pg_tid' => $result->tid,
+				'request_data' => $params,
+				'response_data' => $result->raw ?: $result->message,
+				'result' => $result->success ? 'S' : 'F',
+			]);
+
+			if (!$result->success)
+			{
+				// 승인 실패는 주문을 실패로 내린다. 단, 이미 다른 경로로 확정됐다면 건드리지 않는다.
+				Order::transition((int)$order->order_srl, [Order::STATUS_READY, Order::STATUS_PENDING], Order::STATUS_FAILED);
+				$this->finishCallback($state, $order->return_url, $result->message ?: lang('zittme_pay.msg_approve_failed'));
+				return;
+			}
+
+			// 여기서 DB 상태를 확정한다.
+			//
+			// 문서 초안은 이 일을 "복귀 후 티켓 claim 시점" 으로 미뤄 두었지만, 그러면 사용자가
+			// 승인 직후 창을 닫았을 때 돈은 빠져나갔는데 주문은 영영 미결로 남는다.
+			// 상태 전이가 원자적이라(updateOrderStatusIf) 여기서 확정해도 중복 승인이 나지 않으므로,
+			// "돈을 받은 순간 장부에 적는다" 는 원칙을 지키는 편이 옳다.
+			// 세션을 건드리지 않으므로 이 구역의 규칙도 깨지 않는다.
+			$this->settle($order, $driver, $result);
+		}
+		finally
+		{
+			self::unlockOrder($lock);
+		}
 
 		Ticket::storeResult($state, [
 			'success' => true,
@@ -546,6 +578,164 @@ class Pay extends Base
 		}
 
 		$this->add('status', 'OK');
+	}
+
+	/**
+	 * POST 로만 열리는 PG 결제창(이니시스 모바일 등)으로 넘어가는 중간 화면. 폼을 바로 자동 전송한다.
+	 */
+	public function dispZittme_payGatewayForm()
+	{
+		$state = (string)\Context::get('state');
+		$ticket = Ticket::read($state);
+		$order = $ticket ? Order::get((int)($ticket['order_srl'] ?? 0)) : null;
+		if (!$order)
+		{
+			throw new \Zittme\Framework\Exception('zittme_pay.msg_invalid_ticket');
+		}
+		if (!$order->is_open)
+		{
+			$this->setRedirectUrl(getNotEncodedUrl('', 'module', 'zittme_pay', 'act', 'dispZittme_payResult', 'order_code', $order->order_code));
+			return;
+		}
+
+		$gateway_name = (string)\Context::get('gateway');
+		$drivers = Gateway::getEnabledDrivers();
+		if (!isset($drivers[$gateway_name]) || $gateway_name !== (string)$order->gateway)
+		{
+			throw new \Zittme\Framework\Exception('zittme_pay.msg_gateway_not_found');
+		}
+
+		$form = $drivers[$gateway_name]->buildGatewayForm($order, $state);
+		if (!empty($form['error']) || empty($form['action']))
+		{
+			throw new \Zittme\Framework\Exception($form['error'] ?? lang('zittme_pay.msg_pg_error'));
+		}
+
+		Log::add([
+			'order_srl' => (int)$order->order_srl,
+			'order_code' => $order->order_code,
+			'gateway' => $gateway_name,
+			'action' => 'ready',
+			'amount' => (int)$order->amount,
+			'response_data' => 'gateway form',
+			'result' => 'S',
+		]);
+
+		$inputs = '';
+		foreach ((array)($form['fields'] ?? []) as $key => $value)
+		{
+			$inputs .= '<input type="hidden" name="' . escape((string)$key) . '" value="' . escape((string)$value) . '">';
+		}
+		$message = escape(lang('zittme_pay.msg_moving_to_pg'));
+		$button = escape(lang('zittme_pay.btn_continue_payment'));
+
+		header('Content-Type: text/html; charset=UTF-8');
+		header('Cache-Control: no-store');
+		echo '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>' . $message . '</title></head>'
+			. '<body style="font-family:sans-serif;text-align:center;padding:48px 16px;color:#333">'
+			. '<form id="zpay-gateway-form" method="post" accept-charset="' . escape((string)($form['charset'] ?? 'UTF-8')) . '" action="' . escape((string)$form['action']) . '">' . $inputs
+			. '<p>' . $message . '</p><noscript><button type="submit">' . $button . '</button></noscript></form>'
+			. '<script>document.getElementById("zpay-gateway-form").submit();</script></body></html>';
+		exit;
+	}
+
+	/**
+	 * PG 가 폼 POST 로 보내는 통보 (이니시스 모바일 가상계좌 입금).  세션 금지 구역.
+	 *
+	 * 본문 검증은 드라이버가 하고, 여기서는 주문별 잠금 아래에서 입금을 반영한 뒤 PG 가 기다리는 본문만 돌려준다.
+	 */
+	public function procZittme_payNotify()
+	{
+		$driver = Gateway::getDriver((string)\Context::get('gateway'));
+		$handled = $driver ? $driver->handleNotify($_POST, (string)($_SERVER['REMOTE_ADDR'] ?? '')) : null;
+		if ($handled === null)
+		{
+			self::rawReply('FAIL');
+		}
+
+		$order = $handled['order'] ?? null;
+		$result = $handled['result'] ?? null;
+
+		Log::add([
+			'order_srl' => $order ? (int)$order->order_srl : 0,
+			'order_code' => $order ? $order->order_code : '',
+			'gateway' => $driver->getName(),
+			'action' => 'webhook',
+			'amount' => $order ? (int)$order->amount : 0,
+			'pg_tid' => $result ? $result->tid : '',
+			'request_data' => array_intersect_key($_POST, array_flip(['P_STATUS', 'P_TID', 'P_TYPE', 'P_OID', 'P_AMT', 'P_AUTH_DT'])),
+			'response_data' => (string)($handled['note'] ?? ''),
+			'result' => $result ? 'S' : 'F',
+		]);
+
+		if ($order && $result)
+		{
+			$lock = self::lockOrder((int)$order->order_srl);
+			try
+			{
+				$fresh = Order::get((int)$order->order_srl);
+				if ($fresh && $fresh->status === Order::STATUS_PENDING)
+				{
+					$this->settle($fresh, $driver, $result);
+				}
+			}
+			finally
+			{
+				self::unlockOrder($lock);
+			}
+		}
+
+		self::rawReply((string)($handled['reply'] ?? 'OK'));
+	}
+
+	protected static function rawReply(string $text): void
+	{
+		if (!headers_sent())
+		{
+			header_remove('Set-Cookie');
+		}
+		header('Content-Type: text/plain; charset=UTF-8');
+		echo $text;
+		exit;
+	}
+
+	/**
+	 * 주문별 잠금. 잠금 파일을 못 만들면 null 을 돌려주고 잠금 없이 진행한다
+	 * (상태 전이 자체가 원자적이라 최악의 경우에도 이중 확정은 나지 않는다).
+	 *
+	 * @param int $order_srl
+	 * @return resource|null
+	 */
+	protected static function lockOrder(int $order_srl)
+	{
+		$dir = \RX_BASEDIR . 'files/cache/zittme_pay/locks/';
+		if (!is_dir($dir))
+		{
+			@mkdir($dir, 0755, true);
+		}
+		$handle = @fopen($dir . 'order-' . $order_srl . '.lock', 'c');
+		if (!$handle)
+		{
+			return null;
+		}
+		if (!flock($handle, \LOCK_EX))
+		{
+			fclose($handle);
+			return null;
+		}
+		return $handle;
+	}
+
+	/**
+	 * @param resource|null $handle
+	 */
+	protected static function unlockOrder($handle): void
+	{
+		if (is_resource($handle))
+		{
+			flock($handle, \LOCK_UN);
+			fclose($handle);
+		}
 	}
 
 	/**
@@ -716,7 +906,7 @@ class Pay extends Base
 	 */
 	protected static function callbackParams(): array
 	{
-		$keys = ['paymentKey', 'orderId', 'amount', 'tid', 'code', 'message', 'pg_token', 'imp_uid', 'merchant_uid', 'token', 'PayerID', 'paymentId', 'authResultCode', 'resultCode', 'authToken', 'authUrl', 'netCancelUrl', 'res_cd', 'res_msg', 'enc_data', 'enc_info', 'tran_cd'];
+		$keys = ['paymentKey', 'orderId', 'amount', 'tid', 'code', 'message', 'pg_token', 'imp_uid', 'merchant_uid', 'token', 'PayerID', 'paymentId', 'authResultCode', 'resultCode', 'authToken', 'authUrl', 'netCancelUrl', 'res_cd', 'res_msg', 'enc_data', 'enc_info', 'tran_cd', 'P_STATUS', 'P_RMESG1', 'P_TID', 'P_AMT', 'P_REQ_URL', 'P_NOTI'];
 
 		$params = [];
 		foreach ($keys as $key)
@@ -753,10 +943,27 @@ class Pay extends Base
 		if ($return_url !== '')
 		{
 			$separator = (strpos($return_url, '?') === false) ? '?' : '&';
-			$this->setRedirectUrl($return_url . $separator . 'pay_ticket=' . rawurlencode($state));
-			return;
+			self::redirectWithoutSession($return_url . $separator . 'pay_ticket=' . rawurlencode($state));
 		}
 
-		$this->setRedirectUrl(getNotEncodedUrl('', 'module', 'zittme_pay', 'act', 'dispZittme_payResult', 'pay_ticket', $state));
+		self::redirectWithoutSession(getNotEncodedUrl('', 'module', 'zittme_pay', 'act', 'dispZittme_payResult', 'pay_ticket', $state));
+	}
+
+	/**
+	 * 콜백 응답에서 쿠키를 빼고 보낸다.
+	 *
+	 * PG 가 크로스사이트 POST 로 부르면 브라우저가 세션 쿠키를 보내지 않는데, 코어는 쿠키 없는 요청마다
+	 * 새 세션을 발급한다. 그 Set-Cookie 가 그대로 나가면 결제를 시작한 브라우저의 세션이 바뀌어
+	 * 티켓 회수가 실패하고(결과 화면 403) 로그인도 풀린다. 그래서 코어 출력 단계를 거치지 않고 여기서 끝낸다.
+	 */
+	protected static function redirectWithoutSession(string $url): void
+	{
+		if (!headers_sent())
+		{
+			header_remove('Set-Cookie');
+			header('Cache-Control: no-store');
+			header('Location: ' . $url, true, 302);
+		}
+		exit;
 	}
 }

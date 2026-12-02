@@ -178,6 +178,42 @@ abstract class Base
 	}
 
 	/**
+	 * POST 로만 열리는 PG 결제창에 보낼 폼. buildRedirect 가 중간 화면(dispZittme_payGatewayForm)으로
+	 * 보내는 드라이버만 구현한다.
+	 *
+	 * @param object $order
+	 * @param string $state
+	 * @return array ['action' => 주소, 'charset' => 폼 전송 인코딩(생략 시 UTF-8), 'fields' => 값] 또는 ['error' => 메시지]
+	 */
+	public function buildGatewayForm(object $order, string $state): array
+	{
+		return ['error' => 'not supported'];
+	}
+
+	/**
+	 * 콜백 값이 PG 가 알려 온 취소·실패인지. 실패면 사용자에게 보일 문구, 아니면 null.
+	 *
+	 * @param array $params
+	 * @return string|null
+	 */
+	public function callbackFailure(array $params): ?string
+	{
+		return null;
+	}
+
+	/**
+	 * PG 가 폼 POST 로 보내는 통보(procZittme_payNotify). 지원하지 않는 드라이버는 null.
+	 *
+	 * @param array $post
+	 * @param string $ip
+	 * @return array|null ['order', 'result', 'reply', 'note']
+	 */
+	public function handleNotify(array $post, string $ip): ?array
+	{
+		return null;
+	}
+
+	/**
 	 * 승인이 성공했을 때 주문이 도달하는 상태.
 	 *
 	 * 카드처럼 그 자리에서 돈이 넘어오면 paid 다. 무통장처럼 사람이 입금할 때까지
