@@ -115,6 +115,7 @@ $lang->zpay_enabled_gateways_help = 'Only the methods you check appear on the ch
 $lang->zpay_gateway_label = 'Payment method display name';
 $lang->zpay_gateway_label_help = 'Name shown to customers. Leave blank to use the default (PortOne, KG Inicis, ...). e.g. Credit card · Easy pay';
 $lang->zpay_not_configured = 'keys missing';
+$lang->zpay_base_currency_hidden = 'not shown for %s orders — check the KRW option and exchange rate below';
 $lang->zpay_toss_client_key = 'Client key';
 $lang->zpay_toss_secret_key = 'Secret key';
 $lang->zpay_toss_key_help = 'Issued in the Toss Payments merchant console. Test keys start with test_ and live keys with live_.';

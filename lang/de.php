@@ -109,6 +109,7 @@ $lang->zpay_enabled_gateways_help = 'Nur angehakte Zahlungsarten erscheinen auf 
 $lang->zpay_gateway_label = 'Payment method display name';
 $lang->zpay_gateway_label_help = 'Name shown to customers. Leave blank to use the default (PortOne, KG Inicis, ...). e.g. Credit card · Easy pay';
 $lang->zpay_not_configured = 'Schlüssel fehlen';
+$lang->zpay_base_currency_hidden = 'bei %s-Bestellungen nicht angezeigt — KRW-Option und Wechselkurs unten prüfen';
 $lang->zpay_toss_client_key = 'Client-Schlüssel';
 $lang->zpay_toss_secret_key = 'Geheimer Schlüssel';
 $lang->zpay_toss_key_help = 'Wird im Händler-Backend von Toss Payments ausgestellt. Testschlüssel beginnen mit test_, Live-Schlüssel mit live_.';

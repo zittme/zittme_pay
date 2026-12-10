@@ -109,6 +109,7 @@ $lang->zpay_enabled_gateways_help = 'チェックした決済手段のみ決済�
 $lang->zpay_gateway_label = 'Payment method display name';
 $lang->zpay_gateway_label_help = 'Name shown to customers. Leave blank to use the default (PortOne, KG Inicis, ...). e.g. Credit card · Easy pay';
 $lang->zpay_not_configured = 'キー未入力';
+$lang->zpay_base_currency_hidden = '%s建ての注文には表示されません — 下のウォン決済許可と為替レートを確認';
 $lang->zpay_toss_client_key = 'クライアントキー';
 $lang->zpay_toss_secret_key = 'シークレットキー';
 $lang->zpay_toss_key_help = 'トスペイメンツの加盟店管理画面で発行します。テストキーは test_、本番キーは live_ で始まります。';

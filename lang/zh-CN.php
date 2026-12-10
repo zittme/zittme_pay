@@ -109,6 +109,7 @@ $lang->zpay_enabled_gateways_help = '只有勾选的支付方式会显示在结�
 $lang->zpay_gateway_label = 'Payment method display name';
 $lang->zpay_gateway_label_help = 'Name shown to customers. Leave blank to use the default (PortOne, KG Inicis, ...). e.g. Credit card · Easy pay';
 $lang->zpay_not_configured = '未填写密钥';
+$lang->zpay_base_currency_hidden = '%s 订单不会显示 — 请确认下方韩元结算选项与汇率';
 $lang->zpay_toss_client_key = '客户端密钥';
 $lang->zpay_toss_secret_key = '私密密钥';
 $lang->zpay_toss_key_help = '在 Toss Payments 商户后台获取。测试密钥以 test_ 开头，正式密钥以 live_ 开头。';

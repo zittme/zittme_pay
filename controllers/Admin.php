@@ -161,6 +161,7 @@ class Admin extends Base
 				'default_title' => $driver->getDefaultTitle(),
 				'logo' => $driver->getLogoUrl(),
 				'configured' => $driver->isConfigured(),
+				'base_currency_ok' => $driver->supportsCurrency((string)($config->currency ?: 'KRW')),
 				'enabled' => in_array($name, $config->enabled_gateways, true),
 			];
 		}

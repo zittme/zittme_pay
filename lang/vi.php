@@ -109,6 +109,7 @@ $lang->zpay_enabled_gateways_help = 'Chỉ những phương thức được ch�
 $lang->zpay_gateway_label = 'Payment method display name';
 $lang->zpay_gateway_label_help = 'Name shown to customers. Leave blank to use the default (PortOne, KG Inicis, ...). e.g. Credit card · Easy pay';
 $lang->zpay_not_configured = 'thiếu khóa';
+$lang->zpay_base_currency_hidden = 'không hiển thị cho đơn %s — kiểm tra tùy chọn KRW và tỷ giá bên dưới';
 $lang->zpay_toss_client_key = 'Khóa client';
 $lang->zpay_toss_secret_key = 'Khóa bí mật';
 $lang->zpay_toss_key_help = 'Lấy trong bảng điều khiển của Toss Payments. Khóa thử nghiệm bắt đầu bằng test_, khóa thật bằng live_.';

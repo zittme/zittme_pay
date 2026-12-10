@@ -109,6 +109,7 @@ $lang->zpay_enabled_gateways_help = 'На странице оплаты появ
 $lang->zpay_gateway_label = 'Payment method display name';
 $lang->zpay_gateway_label_help = 'Name shown to customers. Leave blank to use the default (PortOne, KG Inicis, ...). e.g. Credit card · Easy pay';
 $lang->zpay_not_configured = 'нет ключей';
+$lang->zpay_base_currency_hidden = 'не показывается для заказов в %s — проверьте опцию KRW и курс ниже';
 $lang->zpay_toss_client_key = 'Клиентский ключ';
 $lang->zpay_toss_secret_key = 'Секретный ключ';
 $lang->zpay_toss_key_help = 'Выдаётся в кабинете продавца Toss Payments. Тестовые ключи начинаются с test_, боевые — с live_.';

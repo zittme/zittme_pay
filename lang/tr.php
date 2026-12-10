@@ -109,6 +109,7 @@ $lang->zpay_enabled_gateways_help = 'Ödeme sayfasında yalnızca işaretlediği
 $lang->zpay_gateway_label = 'Payment method display name';
 $lang->zpay_gateway_label_help = 'Name shown to customers. Leave blank to use the default (PortOne, KG Inicis, ...). e.g. Credit card · Easy pay';
 $lang->zpay_not_configured = 'anahtar eksik';
+$lang->zpay_base_currency_hidden = '%s siparişlerinde gösterilmez — aşağıdaki KRW seçeneğini ve kuru kontrol edin';
 $lang->zpay_toss_client_key = 'İstemci anahtarı';
 $lang->zpay_toss_secret_key = 'Gizli anahtar';
 $lang->zpay_toss_key_help = 'Toss Payments üye iş yeri panelinden alınır. Test anahtarları test_, canlı anahtarlar live_ ile başlar.';

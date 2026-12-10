@@ -19,6 +19,8 @@
 					{{ $driver['title'] }}
 					@if(!$driver['configured'])
 					<span class="x_text-error">({{ $lang->zpay_not_configured }})</span>
+					@elseif(empty($driver['base_currency_ok']))
+					<span class="x_text-info" style="color:#a15c00">({{ sprintf($lang->zpay_base_currency_hidden, $pay_config->currency ?: 'KRW') }})</span>
 					@endif
 				</label>
 				@endforeach

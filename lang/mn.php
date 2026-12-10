@@ -109,6 +109,7 @@ $lang->zpay_enabled_gateways_help = 'Зөвхөн сонгосон хэрэгс�
 $lang->zpay_gateway_label = 'Payment method display name';
 $lang->zpay_gateway_label_help = 'Name shown to customers. Leave blank to use the default (PortOne, KG Inicis, ...). e.g. Credit card · Easy pay';
 $lang->zpay_not_configured = 'түлхүүр дутуу';
+$lang->zpay_base_currency_hidden = '%s захиалгад харагдахгүй — доорх KRW сонголт, ханшийг шалгана уу';
 $lang->zpay_toss_client_key = 'Клиент түлхүүр';
 $lang->zpay_toss_secret_key = 'Нууц түлхүүр';
 $lang->zpay_toss_key_help = 'Toss Payments-ийн худалдаачийн удирдлагаас авна. Туршилтын түлхүүр test_, бодит түлхүүр live_ гэж эхэлнэ.';

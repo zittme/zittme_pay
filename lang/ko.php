@@ -115,6 +115,7 @@ $lang->zpay_enabled_gateways_help = '체크한 결제수단만 결제 화면에 
 $lang->zpay_gateway_label = '결제수단 표시 이름';
 $lang->zpay_gateway_label_help = '고객에게 보이는 이름입니다. 비우면 기본 이름(포트원, KG이니시스 등)을 씁니다. 예: 신용카드 · 간편결제';
 $lang->zpay_not_configured = '키 미입력';
+$lang->zpay_base_currency_hidden = '%s 주문에는 표시되지 않음 — 아래 원화 결제 허용과 환율 확인';
 $lang->zpay_toss_client_key = '클라이언트 키';
 $lang->zpay_toss_secret_key = '시크릿 키';
 $lang->zpay_toss_key_help = '토스페이먼츠 상점관리자에서 발급받습니다. 테스트 키는 test_ 로, 운영 키는 live_ 로 시작합니다.';

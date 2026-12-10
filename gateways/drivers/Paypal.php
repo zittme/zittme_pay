@@ -50,8 +50,7 @@ class Paypal extends Base
 	public function isConfigured(): bool
 	{
 		return trim((string)$this->config->paypal_client_id) !== ''
-			&& trim((string)$this->config->paypal_secret) !== ''
-			&& $this->exchangeRate() > 0;
+			&& trim((string)$this->config->paypal_secret) !== '';
 	}
 
 	/**
