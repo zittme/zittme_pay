@@ -301,6 +301,15 @@ class Pay extends Base
 		$state = (string)\Context::get('state');
 		$gateway_name = (string)\Context::get('gateway');
 
+		if (\Context::get('close') === '1')
+		{
+			$close_driver = Gateway::getDriver($gateway_name);
+			if ($close_driver && method_exists($close_driver, 'getCloseScript'))
+			{
+				self::closePaymentWindow($close_driver->getCloseScript());
+			}
+		}
+
 		// 세션을 건드리지 않고 티켓만 읽는다.
 		$ticket = Ticket::read($state);
 		if (!$ticket)
@@ -674,7 +683,7 @@ class Pay extends Base
 			try
 			{
 				$fresh = Order::get((int)$order->order_srl);
-				if ($fresh && $fresh->status === Order::STATUS_PENDING)
+				if ($fresh && ($fresh->status === Order::STATUS_PENDING || ($fresh->status === Order::STATUS_READY && $result->status === Order::STATUS_PAID)))
 				{
 					$this->settle($fresh, $driver, $result);
 				}
@@ -686,6 +695,22 @@ class Pay extends Base
 		}
 
 		self::rawReply((string)($handled['reply'] ?? 'OK'));
+	}
+
+	/**
+	 * 결제창 iframe 안에서 열리는 닫기 화면. 세션 쿠키를 내보내지 않고 PG 의 닫기 스크립트만 싣는다.
+	 */
+	protected static function closePaymentWindow(string $script_url): void
+	{
+		if (!headers_sent())
+		{
+			header_remove('Set-Cookie');
+			header('Content-Type: text/html; charset=UTF-8');
+			header('Cache-Control: no-store');
+		}
+		echo '<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="robots" content="noindex"><title></title>'
+			. '<script src="' . escape($script_url) . '" charset="UTF-8"></script></head><body></body></html>';
+		exit;
 	}
 
 	protected static function rawReply(string $text): void

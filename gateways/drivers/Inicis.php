@@ -32,6 +32,8 @@ class Inicis extends Base
 {
 	protected const SDK_LIVE = 'https://stdpay.inicis.com/stdjs/INIStdPay.js';
 	protected const SDK_TEST = 'https://stgstdpay.inicis.com/stdjs/INIStdPay.js';
+	protected const CLOSE_LIVE = 'https://stdpay.inicis.com/stdjs/INIStdPay_close.js';
+	protected const CLOSE_TEST = 'https://stgstdpay.inicis.com/stdjs/INIStdPay_close.js';
 	protected const REFUND_URL = 'https://iniapi.inicis.com/api/v1/refund';
 	protected const MOBILE_PAY_URL = 'https://mobile.inicis.com/smart/payment/';
 	public const MOBILE_METHODS = ['CARD', 'BANK', 'VBANK', 'MOBILE'];
@@ -71,6 +73,15 @@ class Inicis extends Base
 			return '';
 		}
 		return ($this->config->test_mode === 'Y') ? self::SDK_TEST : self::SDK_LIVE;
+	}
+
+	/**
+	 * 결제창 닫기 스크립트. closeUrl 은 결제창 iframe 안에서 열리므로 이 스크립트만 실어 결제창을 닫는다.
+	 * iframe 안에서는 세션 쿠키가 오지 않아 다른 화면으로 보내면 로그인 화면이 결제창 안에 뜬다.
+	 */
+	public function getCloseScript(): string
+	{
+		return ($this->config->test_mode === 'Y') ? self::CLOSE_TEST : self::CLOSE_LIVE;
 	}
 
 	/**
@@ -133,6 +144,10 @@ class Inicis extends Base
 			]),
 			'P_NOTI_URL' => Base::buildActionUrl('procZittme_payNotify', [
 				'gateway' => 'inicis',
+			]),
+			'P_RETURN_URL' => Base::buildActionUrl('dispZittme_payResult', [
+				'pay_ticket' => $state,
+				'order_code' => $oid,
 			]),
 			'P_CHARSET' => 'utf8',
 			'P_RESERVED' => 'below1000=Y&apprun_check=Y&vbank_receipt=Y',
@@ -205,7 +220,7 @@ class Inicis extends Base
 				'closeUrl' => Base::buildActionUrl('procZittme_payCallback', [
 					'gateway' => 'inicis',
 					'state' => $state,
-					'failed' => '1',
+					'close' => '1',
 				]),
 				'acceptmethod' => 'below1000',
 			],
@@ -409,7 +424,14 @@ class Inicis extends Base
 			return ['order' => null, 'result' => null, 'reply' => 'OK', 'note' => 'unknown order'];
 		}
 
-		if ((string)($post['P_STATUS'] ?? '') !== '02' || strtoupper((string)($post['P_TYPE'] ?? '')) !== 'VBANK')
+		$noti_status = (string)($post['P_STATUS'] ?? '');
+		$noti_type = strtoupper((string)($post['P_TYPE'] ?? ''));
+		if ($noti_status === '00' && $noti_type !== 'VBANK' && $noti_type !== '')
+		{
+			return $this->handleApprovedNotify($order, $post, $noti_type);
+		}
+
+		if ($noti_status !== '02' || $noti_type !== 'VBANK')
 		{
 			return ['order' => $order, 'result' => null, 'reply' => 'OK', 'note' => 'not a deposit: ' . ($post['P_STATUS'] ?? '')];
 		}
@@ -438,6 +460,44 @@ class Inicis extends Base
 			]),
 			'reply' => 'OK',
 			'note' => 'deposit',
+		];
+	}
+
+	/**
+	 * ISP·계좌이체처럼 이니시스가 직접 승인하고 P_NEXT_URL 대신 P_NOTI_URL 로만 결과를 알려 주는 결제.
+	 * 이 통보를 버리면 돈은 빠져나갔는데 주문은 미결로 남아 구매자가 다시 결제하게 된다.
+	 */
+	protected function handleApprovedNotify(object $order, array $post, string $type): array
+	{
+		$tid = trim((string)($post['P_TID'] ?? ''));
+		if ($tid === '')
+		{
+			return ['order' => $order, 'result' => null, 'reply' => 'OK', 'note' => 'approval without tid'];
+		}
+		if ((string)$order->pg_tid === $tid && !$order->is_open)
+		{
+			return ['order' => $order, 'result' => null, 'reply' => 'OK', 'note' => 'duplicate approval ignored'];
+		}
+		if ((int)($post['P_AMT'] ?? 0) !== (int)$order->amount)
+		{
+			return ['order' => $order, 'result' => null, 'reply' => 'OK', 'note' => 'approval amount mismatch: ' . $tid];
+		}
+		if (!$order->is_open)
+		{
+			return ['order' => $order, 'result' => null, 'reply' => 'OK', 'note' => 'second payment on settled order, refund required: ' . $tid];
+		}
+
+		return [
+			'order' => $order,
+			'result' => Result::ok([
+				'message' => lang('zittme_pay.msg_approve_success'),
+				'tid' => $tid,
+				'amount' => (int)$order->amount,
+				'pay_method' => self::mobilePayMethod($type),
+				'status' => Order::STATUS_PAID,
+			]),
+			'reply' => 'OK',
+			'note' => 'approval',
 		];
 	}
 
