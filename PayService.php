@@ -469,6 +469,100 @@ class PayService
 	 * @param array $extra
 	 * @return void
 	 */
+	/**
+	 * 이미 결제된 주문에 다른 거래번호로 또 승인된 결제를 취소하고 관리자에게 쪽지로 알린다.
+	 * 호출하는 쪽이 주문 잠금을 잡고 있어야 한다. 같은 거래번호는 결과 파일이 있으면 다시 취소하지 않는다.
+	 *
+	 * @return string cancelled | refund_required | already_handled | skipped
+	 */
+	public static function cancelDuplicatePayment(object $order, $driver, string $tid, string $pay_method): string
+	{
+		$tid = trim($tid);
+		$fresh = Order::get((int)$order->order_srl) ?: $order;
+		if ($tid === '' || $tid === trim((string)$fresh->pg_tid))
+		{
+			return 'skipped';
+		}
+
+		$dir = \RX_BASEDIR . 'files/cache/zittme_pay/duplicates/';
+		$marker = $dir . (int)$fresh->order_srl . '-' . hash('sha256', $tid) . '.json';
+		if (file_exists($marker))
+		{
+			Log::add([
+				'order_srl' => (int)$fresh->order_srl,
+				'order_code' => $fresh->order_code,
+				'gateway' => $driver->getName(),
+				'action' => 'cancel',
+				'amount' => (int)$fresh->amount,
+				'pg_tid' => $tid,
+				'response_data' => 'duplicate payment already handled',
+			]);
+			return 'already_handled';
+		}
+
+		$target = clone $fresh;
+		$target->pg_tid = $tid;
+		$target->pay_method = $pay_method;
+		$target->cancelled_amount = 0;
+		$result = $driver->cancel($target, lang('zittme_pay.msg_duplicate_payment_reason'));
+		$outcome = $result->success ? 'cancelled' : 'refund_required';
+
+		if (!is_dir($dir))
+		{
+			@mkdir($dir, 0755, true);
+		}
+		@file_put_contents($marker, json_encode(['tid' => $tid, 'outcome' => $outcome, 'at' => date('YmdHis')]));
+
+		Log::add([
+			'order_srl' => (int)$fresh->order_srl,
+			'order_code' => $fresh->order_code,
+			'gateway' => $driver->getName(),
+			'action' => 'cancel',
+			'amount' => (int)$fresh->amount,
+			'pg_tid' => $tid,
+			'response_data' => ($result->success ? 'duplicate payment cancelled' : 'duplicate payment cancel failed, refund required: ' . $result->message) . ($result->raw ? ' ' . (is_string($result->raw) ? $result->raw : json_encode($result->raw)) : ''),
+			'result' => $result->success ? 'S' : 'F',
+		]);
+
+		self::notifyAdmins(
+			lang($result->success ? 'zittme_pay.msg_duplicate_payment_cancelled_title' : 'zittme_pay.msg_duplicate_payment_refund_title'),
+			sprintf(lang($result->success ? 'zittme_pay.msg_duplicate_payment_cancelled_body' : 'zittme_pay.msg_duplicate_payment_refund_body'),
+				escape((string)$fresh->order_code), escape((string)$fresh->pg_tid), escape($tid), number_format((int)$fresh->amount), escape((string)$result->message))
+		);
+
+		return $outcome;
+	}
+
+	/**
+	 * 최고 관리자 전원에게 쪽지를 보낸다. 보내는 사람은 첫 관리자다. 실패해도 결제 처리는 계속한다.
+	 */
+	protected static function notifyAdmins(string $title, string $content): void
+	{
+		try
+		{
+			$prefix = (string)(\Zittme\Framework\Config::get('db.master.prefix') ?? '');
+			$handle = \Zittme\Framework\DB::getInstance()->getHandle();
+			$stmt = $handle->query("SELECT member_srl FROM `" . $prefix . "member` WHERE is_admin = 'Y' ORDER BY member_srl");
+			$admins = $stmt ? array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN)) : [];
+			if ($stmt)
+			{
+				$stmt->closeCursor();
+			}
+			$communication = getController('communication');
+			if (!$admins || !$communication)
+			{
+				return;
+			}
+			foreach ($admins as $admin_srl)
+			{
+				$communication->sendMessage($admins[0], $admin_srl, $title, $content, false, null, false);
+			}
+		}
+		catch (\Throwable $e)
+		{
+		}
+	}
+
 	protected static function fireTrigger(string $trigger_name, ?object $order, array $extra = []): void
 	{
 		if (!$order)

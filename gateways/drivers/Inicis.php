@@ -484,7 +484,14 @@ class Inicis extends Base
 		}
 		if (!$order->is_open)
 		{
-			return ['order' => $order, 'result' => null, 'reply' => 'OK', 'note' => 'second payment on settled order, refund required: ' . $tid];
+			return [
+				'order' => $order,
+				'result' => null,
+				'reply' => 'OK',
+				'note' => 'second payment on settled order: ' . $tid,
+				'duplicate_tid' => $tid,
+				'duplicate_pay_method' => self::mobilePayMethod($type),
+			];
 		}
 
 		return [

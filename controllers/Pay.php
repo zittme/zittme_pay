@@ -677,6 +677,19 @@ class Pay extends Base
 			'result' => $result ? 'S' : 'F',
 		]);
 
+		if ($order && !empty($handled['duplicate_tid']))
+		{
+			$lock = self::lockOrder((int)$order->order_srl);
+			try
+			{
+				PayService::cancelDuplicatePayment($order, $driver, (string)$handled['duplicate_tid'], (string)($handled['duplicate_pay_method'] ?? ''));
+			}
+			finally
+			{
+				self::unlockOrder($lock);
+			}
+		}
+
 		if ($order && $result)
 		{
 			$lock = self::lockOrder((int)$order->order_srl);
